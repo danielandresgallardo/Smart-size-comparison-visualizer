@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 
 export default function App() {
   const [items, setItems] = useState([]);
@@ -6,6 +6,8 @@ export default function App() {
   const [view, setView] = useState("sideBySide");
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
+  const containerRef = useRef(null);
+  const [dragging, setDragging] = useState(null); // { id, startX, startY, origX, origY }
 
   const containerSize = 600; // square container
 
@@ -25,6 +27,7 @@ export default function App() {
     }
   }
 
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   const handleUpload = (e) => {
     e.preventDefault();
@@ -88,6 +91,8 @@ export default function App() {
           view: viewValue,
           rotated: false, // track rotation state
           rotatedSrc: null, // store a cropped+rotated dataURL when generated
+          x: null,
+          y: null,
           id: Date.now(),
         };
         setItems((prev) => [...prev, newItem]);
@@ -143,6 +148,61 @@ export default function App() {
     );
   };
 
+  // pointer handlers for dragging
+  const onPointerDown = (e, item, defaultLeft, defaultTop) => {
+    // don't start drag when clicking controls (buttons)
+    if (e.target.closest && e.target.closest("button")) return;
+    // prevent browser image-drag / selection
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (err) {}
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = item.x != null ? item.x : defaultLeft;
+    const origY = item.y != null ? item.y : defaultTop;
+    setDragging({ id: item.id, startX, startY, origX, origY, pointerId: e.pointerId });
+  };
+
+  // Handle pointermove/up on window while dragging to ensure full axis movement
+  useEffect(() => {
+    if (!dragging) return;
+
+    const onMove = (e) => {
+      setItems((prev) =>
+        prev.map((it) => {
+          if (it.id !== dragging.id) return it;
+
+          const deltaX = e.clientX - dragging.startX;
+          const deltaY = e.clientY - dragging.startY;
+
+          const displayWidth = (it.rotated ? it.height : it.width) * effectiveScale;
+          const displayHeight = (it.rotated ? it.width : it.height) * effectiveScale;
+
+          const maxX = containerSize - displayWidth;
+          const maxY = containerSize - displayHeight;
+
+          return {
+            ...it,
+            x: clamp(dragging.origX + deltaX, 0, maxX),
+            y: clamp(dragging.origY + deltaY, 0, maxY),
+          };
+        })
+      );
+    };
+
+    const onUp = () => {
+      setDragging(null);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [dragging, effectiveScale]);
+
   return (
     <div style={{ padding: 20 }}>
       <h2>SizeViz MVP</h2>
@@ -179,56 +239,72 @@ export default function App() {
           <button onClick={() => setView("sideBySide")}>Side by Side</button>
           <button onClick={() => setView("stacked")}>Stacked</button>
 
-          <div style={{
-            display: "flex",
-            flexDirection: view === "sideBySide" ? "row" : "absolute",
-            position: "relative",
-            marginTop: 20,
-            height: containerSize,
-            border: "1px solid #ccc",
-            overflow: "hidden",
-            justifyContent: view === "sideBySide" ? "flex-start" : "center",
-            alignItems: view === "sideBySide" ? "flex-start" : "center",
-          }}>
-            {items.map((item) => {
+          <div ref={containerRef} style={{
+              position: "relative",
+              marginTop: 20,
+              height: containerSize,
+              border: "1px solid #ccc",
+              overflow: "hidden",
+            }}>
+            {items.map((item, idx) => {
               const displayWidth = (item.rotated ? item.height : item.width) * effectiveScale;
               const displayHeight = (item.rotated ? item.width : item.height) * effectiveScale;
-
-              return (
-                <div key={item.id} style={{
-                  width: displayWidth,
-                  height: displayHeight,
-                  position: view === "stacked" ? "absolute" : "relative",
-                  top: view === "stacked" ? 0 : "auto",
-                  left: view === "stacked" ? 0 : "auto",
-                  marginRight: view === "sideBySide" ? 5 : 0,
-                  display: "flex",
-                  justifyContent: "center",
-                  alignItems: "center",
-                  overflow: "hidden", // clip rotated image to its container
-                }}>
-                  <img
-                    src={item.rotated ? (item.rotatedSrc || item.src) : item.src}
-                    alt="item"
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "contain",
-                      display: "block",
-                      transform: item.rotated && !item.rotatedSrc ? "rotate(90deg)" : "none",
-                      transformOrigin: "center center",
-                      opacity: view === "stacked" ? 0.6 : 1,
-                    }}
-                  />
-                  <div style={{ position: "absolute", bottom: 0, left: 0, display: "flex", gap: 5 }}>
-                    <button onClick={() => rotateItem(item.id)}>Rotate</button>
-                    <button onClick={() => removeItem(item.id)}>Remove</button>
-                  </div>
-                </div>
-              );
-            })}
-
-          </div>
+ 
+             // default positions (when not yet dragged)
+             const defaultLeft = item.x != null
+               ? item.x
+               : (view === "sideBySide"
+                   ? items.slice(0, idx).reduce((sum, it) => sum + ((it.rotated ? it.height : it.width) * effectiveScale) + 5, 0)
+                   : (containerSize - displayWidth) / 2);
+             const defaultTop = item.y != null
+               ? item.y
+               : (view === "sideBySide" ? 0 : (containerSize - displayHeight) / 2);
+ 
+               return (
+                 <div
+                  key={item.id}
+                  onPointerDown={(e) => onPointerDown(e, item, defaultLeft, defaultTop)}
+                  style={{
+                    width: displayWidth,
+                    height: displayHeight,
+                    position: "absolute",
+                    left: item.x != null ? item.x : defaultLeft,
+                    top: item.y != null ? item.y : defaultTop,
+                    marginRight: view === "sideBySide" ? 5 : 0,
+                    display: "flex",
+                    justifyContent: "center",
+                    alignItems: "center",
+                    overflow: "hidden", // clip rotated image to its container
+                    touchAction: "none", // allow pointer events for touch
+                    cursor: dragging && dragging.id === item.id ? "grabbing" : "grab",
+                  }}
+                >
+                   <img
+                     src={item.rotated ? (item.rotatedSrc || item.src) : item.src}
+                     alt="item"
+                     draggable={false}
+                     onDragStart={(ev) => ev.preventDefault()}
+                     style={{
+                       width: "100%",
+                       height: "100%",
+                       objectFit: "contain",
+                       display: "block",
+                       userSelect: "none",
+                       WebkitUserDrag: "none",
+                       transform: item.rotated && !item.rotatedSrc ? "rotate(90deg)" : "none",
+                       transformOrigin: "center center",
+                       opacity: view === "stacked" ? 0.6 : 1,
+                     }}
+                   />
+                   <div style={{ position: "absolute", bottom: 0, left: 0, display: "flex", gap: 5 }}>
+                     <button onClick={(e) => { e.stopPropagation(); rotateItem(item.id); }}>Rotate</button>
+                     <button onClick={(e) => { e.stopPropagation(); removeItem(item.id); }} style={{ marginLeft: 5 }}>Remove</button>
+                   </div>
+                 </div>
+               );
+             })}
+ 
+           </div>
 
 
           <h3>Item Comparison Table</h3>
