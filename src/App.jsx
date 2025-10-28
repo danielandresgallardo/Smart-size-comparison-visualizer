@@ -106,6 +106,14 @@ export default function App() {
     setItems(items.filter((item) => item.id !== id));
   };
 
+  const bringToFront = (id) => {
+    setItems((prev) => {
+      const it = prev.find((p) => p.id === id);
+      if (!it) return prev;
+      return [...prev.filter((p) => p.id !== id), it];
+    });
+  };
+  
   const rotateItem = (id) => {
     setItems((prev) =>
       prev.map((item) => {
@@ -297,8 +305,13 @@ export default function App() {
                      }}
                    />
                    <div style={{ position: "absolute", bottom: 0, left: 0, display: "flex", gap: 5 }}>
-                     <button onClick={(e) => { e.stopPropagation(); rotateItem(item.id); }}>Rotate</button>
-                     <button onClick={(e) => { e.stopPropagation(); removeItem(item.id); }} style={{ marginLeft: 5 }}>Remove</button>
+                     <div style={{ display: "flex", gap: 6 }}>
+                       <button onClick={(e) => { e.stopPropagation(); rotateItem(item.id); }}>Rotate</button>
+                       <button onClick={(e) => { e.stopPropagation(); bringToFront(item.id); }}>Front</button>
+                     </div>
+                     <div style={{ marginLeft: "auto" }}>
+                       <button onClick={(e) => { e.stopPropagation(); removeItem(item.id); }}>X</button>
+                     </div>
                    </div>
                  </div>
                );
@@ -330,8 +343,13 @@ export default function App() {
                   <td>{item.thickness?.toFixed(2) || "-"}</td>
                   <td>{item.weight?.toFixed(2) || "-"}</td>
                   <td>
-                    <button onClick={() => rotateItem(item.id)}>Rotate</button>
-                    <button onClick={() => removeItem(item.id)} style={{ marginLeft: 5 }}>Remove</button>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div>
+                        <button onClick={() => rotateItem(item.id)}>Rotate</button>
+                        <button onClick={() => bringToFront(item.id)} style={{ marginLeft: 5 }}>Front</button>
+                      </div>
+                      <button onClick={() => removeItem(item.id)}>X</button>
+                    </div>
                   </td>
                 </tr>
               ))}
