@@ -3,7 +3,7 @@ import React, { useState, useRef } from "react";
 export default function App() {
   const [items, setItems] = useState([]);
   const [scale, setScale] = useState(1);
-  const [view, setView] = useState("sideBySide"); // "stacked"
+  const [view, setView] = useState("sideBySide");
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
 
@@ -23,7 +23,6 @@ export default function App() {
       const img = new Image();
       img.src = ev.target.result;
       img.onload = () => {
-        // Draw image on hidden canvas
         const canvas = canvasRef.current;
         const ctx = canvas.getContext("2d");
         canvas.width = img.width;
@@ -38,7 +37,7 @@ export default function App() {
         for (let y = 0; y < canvas.height; y++) {
           for (let x = 0; x < canvas.width; x++) {
             const i = (y * canvas.width + x) * 4;
-            if (data[i + 3] > 0) { // alpha > 0
+            if (data[i + 3] > 0) {
               if (x < minX) minX = x;
               if (x > maxX) maxX = x;
               if (y < minY) minY = y;
@@ -50,7 +49,7 @@ export default function App() {
         const croppedWidth = maxX - minX;
         const croppedHeight = maxY - minY;
 
-        // Crop the image
+        // Crop image
         const croppedData = ctx.getImageData(minX, minY, croppedWidth, croppedHeight);
         canvas.width = croppedWidth;
         canvas.height = croppedHeight;
@@ -110,38 +109,64 @@ export default function App() {
             value={scale}
             onChange={(e) => setScale(e.target.value)}
           />
+
+          <h3>Comparison View</h3>
+          <button onClick={() => setView("sideBySide")}>Side by Side</button>
+          <button onClick={() => setView("stacked")}>Stacked</button>
+
+          <div style={{
+            display: "flex",
+            flexDirection: view === "sideBySide" ? "row" : "absolute",
+            position: "relative",
+            marginTop: 20,
+            height: 400,
+            border: "1px solid #ccc",
+          }}>
+            {items.map((item) => (
+              <img
+                key={item.id}
+                src={item.src}
+                alt="item"
+                style={{
+                  width: item.width ? `${item.width * scale}px` : `${100 * scale}px`,
+                  height: item.height ? `${item.height * scale}px` : "auto",
+                  position: view === "stacked" ? "absolute" : "relative",
+                  top: view === "stacked" ? 0 : "auto",
+                  left: view === "stacked" ? 0 : "auto",
+                  opacity: view === "stacked" ? 0.6 : 1,
+                  marginRight: view === "sideBySide" ? 10 : 0,
+                }}
+              />
+            ))}
+          </div>
+
+          <h3>Item Comparison Table</h3>
+          <table border="1" cellPadding="5" style={{ borderCollapse: "collapse" }}>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>View</th>
+                <th>Width (cm)</th>
+                <th>Height (cm)</th>
+                <th>Thickness (cm)</th>
+                <th>Weight (kg)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item, idx) => (
+                <tr key={item.id}>
+                  <td>{idx + 1}</td>
+                  <td>{item.view}</td>
+                  <td>{item.width?.toFixed(2) || "-"}</td>
+                  <td>{item.height?.toFixed(2) || "-"}</td>
+                  <td>{item.thickness?.toFixed(2) || "-"}</td>
+                  <td>{item.weight?.toFixed(2) || "-"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </>
       )}
-
-      <h3>Comparison View</h3>
-      <button onClick={() => setView("sideBySide")}>Side by Side</button>
-      <button onClick={() => setView("stacked")}>Stacked</button>
-
-      <div style={{
-        display: "flex",
-        flexDirection: view === "sideBySide" ? "row" : "absolute",
-        position: "relative",
-        marginTop: 20,
-        height: 400,
-        border: "1px solid #ccc",
-      }}>
-        {items.map((item) => (
-          <img
-            key={item.id}
-            src={item.src}
-            alt="item"
-            style={{
-              width: item.width ? `${item.width * scale}px` : `${100 * scale}px`,
-              height: item.height ? `${item.height * scale}px` : "auto",
-              position: view === "stacked" ? "absolute" : "relative",
-              top: view === "stacked" ? 0 : "auto",
-              left: view === "stacked" ? 0 : "auto",
-              opacity: view === "stacked" ? 0.6 : 1,
-              marginRight: view === "sideBySide" ? 10 : 0,
-            }}
-          />
-        ))}
-      </div>
     </div>
   );
 }
