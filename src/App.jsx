@@ -7,6 +7,25 @@ export default function App() {
   const fileInputRef = useRef(null);
   const canvasRef = useRef(null);
 
+  const containerSize = 600; // square container
+
+  // Calculate effective scale for side-by-side
+  let effectiveScale = scale;
+
+  if (view === "sideBySide" && items.length > 0) {
+    const totalItemWidth = items.reduce((sum, item) => {
+      const w = item.rotated ? item.height : item.width;
+      return sum + w;
+    }, 0);
+
+    const totalWidthWithMargin = totalItemWidth * scale + (items.length - 1) * 5; // 5px margin
+
+    if (totalWidthWithMargin > containerSize) {
+      effectiveScale = (containerSize - (items.length - 1) * 5) / totalItemWidth;
+    }
+  }
+
+
   const handleUpload = (e) => {
     e.preventDefault();
     const file = fileInputRef.current?.files[0];
@@ -49,14 +68,12 @@ export default function App() {
         const croppedWidth = maxX - minX;
         const croppedHeight = maxY - minY;
 
-        // Crop image
         const croppedData = ctx.getImageData(minX, minY, croppedWidth, croppedHeight);
         canvas.width = croppedWidth;
         canvas.height = croppedHeight;
         ctx.putImageData(croppedData, 0, 0);
         const croppedSrc = canvas.toDataURL();
 
-        // Calculate missing dimension proportionally
         let finalWidth = widthInput;
         let finalHeight = heightInput;
         if (widthInput && !heightInput) finalHeight = (widthInput * croppedHeight) / croppedWidth;
@@ -69,6 +86,8 @@ export default function App() {
           thickness,
           weight,
           view: viewValue,
+          rotated: false, // track rotation state
+          rotatedSrc: null, // store a cropped+rotated dataURL when generated
           id: Date.now(),
         };
         setItems((prev) => [...prev, newItem]);
@@ -76,6 +95,52 @@ export default function App() {
       };
     };
     reader.readAsDataURL(file);
+  };
+
+  const removeItem = (id) => {
+    setItems(items.filter((item) => item.id !== id));
+  };
+
+  const rotateItem = (id) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+
+        // if currently rotated -> just turn rotation off
+        if (item.rotated) {
+          return { ...item, rotated: false };
+        }
+
+        // if we already generated a rotated (cropped) image, enable it
+        if (item.rotatedSrc) {
+          return { ...item, rotated: true };
+        }
+
+        // generate a rotated version of the cropped image and save as rotatedSrc
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          // swap dimensions for 90deg rotation
+          canvas.width = img.height;
+          canvas.height = img.width;
+          const ctx = canvas.getContext("2d");
+          // rotate 90deg clockwise around center
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate(Math.PI / 2);
+          ctx.drawImage(img, -img.width / 2, -img.height / 2);
+          const rotatedData = canvas.toDataURL();
+          // update the item with rotatedSrc and mark rotated=true
+          setItems((prev2) =>
+            prev2.map((it) => (it.id === id ? { ...it, rotatedSrc: rotatedData, rotated: true } : it))
+          );
+        };
+        img.src = item.src;
+
+        // keep item as-is for now; rotatedSrc will be set asynchronously
+        return item;
+      })
+    );
   };
 
   return (
@@ -107,7 +172,7 @@ export default function App() {
             max="30"
             step="0.1"
             value={scale}
-            onChange={(e) => setScale(e.target.value)}
+            onChange={(e) => setScale(parseFloat(e.target.value))}
           />
 
           <h3>Comparison View</h3>
@@ -119,26 +184,52 @@ export default function App() {
             flexDirection: view === "sideBySide" ? "row" : "absolute",
             position: "relative",
             marginTop: 20,
-            height: 400,
+            height: containerSize,
             border: "1px solid #ccc",
+            overflow: "hidden",
+            justifyContent: view === "sideBySide" ? "flex-start" : "center",
+            alignItems: view === "sideBySide" ? "flex-start" : "center",
           }}>
-            {items.map((item) => (
-              <img
-                key={item.id}
-                src={item.src}
-                alt="item"
-                style={{
-                  width: item.width ? `${item.width * scale}px` : `${100 * scale}px`,
-                  height: item.height ? `${item.height * scale}px` : "auto",
+            {items.map((item) => {
+              const displayWidth = (item.rotated ? item.height : item.width) * effectiveScale;
+              const displayHeight = (item.rotated ? item.width : item.height) * effectiveScale;
+
+              return (
+                <div key={item.id} style={{
+                  width: displayWidth,
+                  height: displayHeight,
                   position: view === "stacked" ? "absolute" : "relative",
                   top: view === "stacked" ? 0 : "auto",
                   left: view === "stacked" ? 0 : "auto",
-                  opacity: view === "stacked" ? 0.6 : 1,
-                  marginRight: view === "sideBySide" ? 10 : 0,
-                }}
-              />
-            ))}
+                  marginRight: view === "sideBySide" ? 5 : 0,
+                  display: "flex",
+                  justifyContent: "center",
+                  alignItems: "center",
+                  overflow: "hidden", // clip rotated image to its container
+                }}>
+                  <img
+                    src={item.rotated ? (item.rotatedSrc || item.src) : item.src}
+                    alt="item"
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "contain",
+                      display: "block",
+                      transform: item.rotated && !item.rotatedSrc ? "rotate(90deg)" : "none",
+                      transformOrigin: "center center",
+                      opacity: view === "stacked" ? 0.6 : 1,
+                    }}
+                  />
+                  <div style={{ position: "absolute", bottom: 0, left: 0, display: "flex", gap: 5 }}>
+                    <button onClick={() => rotateItem(item.id)}>Rotate</button>
+                    <button onClick={() => removeItem(item.id)}>Remove</button>
+                  </div>
+                </div>
+              );
+            })}
+
           </div>
+
 
           <h3>Item Comparison Table</h3>
           <table border="1" cellPadding="5" style={{ borderCollapse: "collapse" }}>
@@ -150,6 +241,7 @@ export default function App() {
                 <th>Height (cm)</th>
                 <th>Thickness (cm)</th>
                 <th>Weight (kg)</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -161,6 +253,10 @@ export default function App() {
                   <td>{item.height?.toFixed(2) || "-"}</td>
                   <td>{item.thickness?.toFixed(2) || "-"}</td>
                   <td>{item.weight?.toFixed(2) || "-"}</td>
+                  <td>
+                    <button onClick={() => rotateItem(item.id)}>Rotate</button>
+                    <button onClick={() => removeItem(item.id)} style={{ marginLeft: 5 }}>Remove</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
